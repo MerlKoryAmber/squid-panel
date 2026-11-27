@@ -19,11 +19,11 @@ MB trust XFF — отдельно (не в этой задаче).
 
 1. **~12:55** — allow `peername` выше deny all → на проводе нет XFF.
 2. **~13:35** — `acl spm_xff_* peername` + `request_header_add %>a spm_xff_*` (sanitize `-`) → **на проде уже так**, tcpdump `vk.com` без `X-Forwarded-For`. Вердикт: **`peername` в `request_header_*` не матчится** на этом Squid.
-3. **~15:20** — убрать peername; add по ACL из `cache_peer_access allow` (напр. `LinuxToMBProxy`), значение `"%>a"` в кавычках.
+3. **~15:20** — убрать peername; add по ACL из `cache_peer_access allow` (напр. `client_src`), значение `"%>a"` в кавычках.
 
 ## Проверка после выкладки
 
 1. Edit peer → галка → Save (Apply).
 2. `grep -nE 'X-Forwarded-For|request_header_add' /etc/squid/squid.conf`  
-   Ожидание: `deny all` + `request_header_add X-Forwarded-For "%>a" LinuxToMBProxy` (и/или auth ACL), **без** `spm_xff_` / `peername`.
+   Ожидание: `deny all` + `request_header_add X-Forwarded-For "%>a" client_src` (и/или auth ACL), **без** `spm_xff_` / `peername`.
 3. tcpdump к MB: есть `X-Forwarded-For:`.

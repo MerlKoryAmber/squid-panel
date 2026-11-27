@@ -1,7 +1,8 @@
 <?php
 /**
- * Round-trip prod-like conf through builder without touching live spm.db / squid.conf.
+ * Round-trip synthetic cascade fixture through builder (no live spm.db / squid.conf).
  * Expect: never_direct src before proxy_auth; key policy blocks still present; squid -k parse OK.
+ * Fixture must stay EXAMPLE/TEST-NET — never paste live squid.conf.
  */
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../app/Services/AclListFile.php';
@@ -21,7 +22,7 @@ function expect($ok, $msg) {
     }
 }
 
-$fixture = __DIR__ . '/fixtures/prod_cascade_linux_mb.conf';
+$fixture = __DIR__ . '/fixtures/cascade_never_direct_order.conf';
 expect(is_readable($fixture), 'fixture readable');
 
 $raw = file($fixture, FILE_IGNORE_NEW_LINES);
@@ -155,25 +156,25 @@ $b = (new SquidConfigBuilder())->loadFromArray([
 $out = $b->generate();
 expect($out !== '', 'generate non-empty');
 
-$posLinux = strpos($out, 'never_direct allow LinuxToMBProxy');
-$posAd = strpos($out, 'never_direct allow ad_proxy_mb_policy');
+$posSrc = strpos($out, 'never_direct allow client_src');
+$posAd = strpos($out, 'never_direct allow ad_users');
 $posAlways = strpos($out, 'always_direct allow Internal_Network');
-$posHci = strpos($out, 'never_direct allow HCIUsrPC');
-expect($posLinux !== false, 'emits never_direct LinuxToMBProxy');
-expect($posAd !== false, 'emits never_direct ad_proxy_mb_policy');
-expect($posLinux < $posAd, 'LinuxToMBProxy before ad_proxy_mb_policy');
-expect($posHci !== false && $posHci < $posAd, 'HCIUsrPC before ad_proxy_mb_policy');
+$posLan = strpos($out, 'never_direct allow lan_users');
+expect($posSrc !== false, 'emits never_direct client_src');
+expect($posAd !== false, 'emits never_direct ad_users');
+expect($posSrc < $posAd, 'client_src before ad_users');
+expect($posLan !== false && $posLan < $posAd, 'lan_users before ad_users');
 expect($posAlways !== false && $posAlways < $posAd, 'always_direct before auth never_direct');
 
 expect(strpos($out, 'cache deny all') !== false, 'cache deny kept');
 expect(strpos($out, 'auth_param negotiate program') !== false, 'auth_param kept');
-expect(strpos($out, 'name=ksmg') !== false, 'peer ksmg');
-expect(strpos($out, 'name=cprx-01') !== false, 'peer cprx-01');
-expect(strpos($out, 'name=MBhproxy') !== false, 'peer MBhproxy');
-expect(strpos($out, 'name=MBhproxy-IP') !== false, 'peer MBhproxy-IP');
-expect(strpos($out, 'cache_peer_access MBhproxy-IP allow LinuxToMBProxy') !== false, 'peer_access Linux→IP');
-expect(strpos($out, 'cache_peer_access MBhproxy allow ad_proxy_mb_policy') !== false, 'peer_access AD→MB');
-expect(strpos($out, 'http_access allow LinuxToMBProxy') !== false, 'http_access Linux');
+expect(strpos($out, 'name=peer_filter') !== false, 'peer peer_filter');
+expect(strpos($out, 'name=peer_bypass') !== false, 'peer peer_bypass');
+expect(strpos($out, 'name=parent_auth') !== false, 'peer parent_auth');
+expect(strpos($out, 'name=parent_ip') !== false, 'peer parent_ip');
+expect(strpos($out, 'cache_peer_access parent_ip allow client_src') !== false, 'peer_access client→parent_ip');
+expect(strpos($out, 'cache_peer_access parent_auth allow ad_users') !== false, 'peer_access AD→parent_auth');
+expect(strpos($out, 'http_access allow client_src') !== false, 'http_access client_src');
 expect(strpos($out, 'http_access deny !authenticated_user') !== false, 'http_access auth gate');
 expect(substr_count($out, 'http_access deny all') === 1, 'one deny all');
 expect(strpos($out, 'http_port 3128') !== false, 'http_port');
@@ -195,4 +196,4 @@ echo "parse_out: " . substr($parseText, 0, 200) . (strlen($parseText) > 200 ? '�
 if ($fail > 0) {
     exit(1);
 }
-echo "PASS prod_cascade never_direct order + parse\n";
+echo "PASS cascade_never_direct_order + parse\n";

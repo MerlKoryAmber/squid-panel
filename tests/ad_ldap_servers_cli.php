@@ -12,27 +12,27 @@ function expect($ok, $msg) {
     }
 }
 
-$hosts = AdGroupAcl::parseLdapServers("hdc-01.hci.interros.ru\nhdc-02.hci.interros.ru");
-expect($hosts === ['hdc-01.hci.interros.ru', 'hdc-02.hci.interros.ru'], 'parse two lines');
+$hosts = AdGroupAcl::parseLdapServers("dc1.example.com\ndc2.example.com");
+expect($hosts === ['dc1.example.com', 'dc2.example.com'], 'parse two lines');
 
-$hosts2 = AdGroupAcl::parseLdapServers('hdc-01.hci.interros.ru, hdc-02.hci.interros.ru');
+$hosts2 = AdGroupAcl::parseLdapServers('dc1.example.com, dc2.example.com');
 expect($hosts2 === $hosts, 'parse comma');
 
-$flag = AdGroupAcl::ldapServersFlag($hosts, 'HCI.INTERROS.RU');
+$flag = AdGroupAcl::ldapServersFlag($hosts, 'EXAMPLE.COM');
 expect(
-    $flag === '-S hdc-01.hci.interros.ru@HCI.INTERROS.RU:hdc-02.hci.interros.ru@HCI.INTERROS.RU',
+    $flag === '-S dc1.example.com@EXAMPLE.COM:dc2.example.com@EXAMPLE.COM',
     'flag with realm'
 );
 
-$opts = AdGroupAcl::withLdapServerList('-a -g WWW_DIT_Allow -D HCI.INTERROS.RU', $hosts, 'HCI.INTERROS.RU');
-expect(strpos($opts, '-S hdc-01.hci.interros.ru@HCI.INTERROS.RU:hdc-02') !== false, 'inject -S');
+$opts = AdGroupAcl::withLdapServerList('-a -g WWW_DIT_Allow -D EXAMPLE.COM', $hosts, 'EXAMPLE.COM');
+expect(strpos($opts, '-S dc1.example.com@EXAMPLE.COM:dc2') !== false, 'inject -S');
 expect(substr_count($opts, '-S ') === 1, 'single -S');
 
-$opts2 = AdGroupAcl::withLdapServerList($opts . ' -S old.example@X', $hosts, 'HCI.INTERROS.RU');
+$opts2 = AdGroupAcl::withLdapServerList($opts . ' -S old.example@X', $hosts, 'EXAMPLE.COM');
 expect(strpos($opts2, 'old.example') === false, 'strip old -S');
 expect(substr_count($opts2, '-S ') === 1, 'still one -S');
 
-$cleared = AdGroupAcl::withLdapServerList($opts2, [], 'HCI.INTERROS.RU');
+$cleared = AdGroupAcl::withLdapServerList($opts2, [], 'EXAMPLE.COM');
 expect(strpos($cleared, '-S ') === false, 'empty hosts removes -S');
 
 try {
@@ -52,8 +52,8 @@ $b = (new SquidConfigBuilder())->loadFromArray([
             'scheme' => 'negotiate',
             'program' => '/usr/lib64/squid/negotiate_kerberos_auth',
             'children' => 20,
-            'realm' => 'HCI.INTERROS.RU',
-            'ldap_servers' => "hdc-01.hci.interros.ru\nhdc-02.hci.interros.ru",
+            'realm' => 'EXAMPLE.COM',
+            'ldap_servers' => "dc1.example.com\ndc2.example.com",
         ],
     ],
     'ext_acl' => [
@@ -64,7 +64,7 @@ $b = (new SquidConfigBuilder())->loadFromArray([
             'negative_ttl' => 60,
             'children' => 10,
             'program' => '/usr/lib64/squid/ext_kerberos_ldap_group_acl',
-            'options' => '-a -g WWW_DIT_Allow -D HCI.INTERROS.RU',
+            'options' => '-a -g WWW_DIT_Allow -D EXAMPLE.COM',
         ],
     ],
     'acls' => [],
@@ -80,7 +80,6 @@ expect($ext === '' || strpos($ext, 'ext_kerberos_ldap_group_acl') === false, 'AD
 expect(strpos($ext, '-p ') === false, 'no -p in external fragment');
 
 if ($fail > 0) {
-    fwrite(STDERR, "$fail failed\n");
     exit(1);
 }
-echo "All ldap_servers checks passed.\n";
+echo "PASS ad_ldap_servers_cli\n";

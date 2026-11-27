@@ -35,14 +35,14 @@ $b = (new SquidConfigBuilder())->loadFromArray([
     ],
     'peers' => [
         ['hostname' => 'up.example', 'peer_type' => 'parent', 'http_port' => 8080, 'icp_port' => 0, 'name' => 'up1', 'status' => 'active', 'options' => ''],
-        ['hostname' => '172.26.17.201', 'peer_type' => 'parent', 'http_port' => 3128, 'icp_port' => 0, 'name' => 'MBhproxy', 'status' => 'active', 'options' => '', 'forward_client_ip' => 1],
-        ['hostname' => '172.26.17.201', 'peer_type' => 'parent', 'http_port' => 3128, 'icp_port' => 0, 'name' => 'MBhproxy-IP', 'status' => 'active', 'options' => '', 'forward_client_ip' => 1],
+        ['hostname' => '203.0.113.1', 'peer_type' => 'parent', 'http_port' => 3128, 'icp_port' => 0, 'name' => 'parent_auth', 'status' => 'active', 'options' => '', 'forward_client_ip' => 1],
+        ['hostname' => '203.0.113.1', 'peer_type' => 'parent', 'http_port' => 3128, 'icp_port' => 0, 'name' => 'parent_ip', 'status' => 'active', 'options' => '', 'forward_client_ip' => 1],
     ],
     'peer_access' => [
         ['peer_name' => 'up1', 'hostname' => 'up.example', 'acl_entries' => 'office', 'acl_name' => 'office', 'action' => 'allow'],
-        ['peer_name' => 'MBhproxy', 'hostname' => '172.26.17.201', 'acl_entries' => 'ad_proxy_mb_policy', 'acl_name' => 'ad_proxy_mb_policy', 'action' => 'allow'],
-        ['peer_name' => 'MBhproxy-IP', 'hostname' => '172.26.17.201', 'acl_entries' => 'LinuxToMBProxy', 'acl_name' => 'LinuxToMBProxy', 'action' => 'allow'],
-        ['peer_name' => 'MBhproxy-IP', 'hostname' => '172.26.17.201', 'acl_entries' => 'office', 'acl_name' => 'office', 'action' => 'deny'],
+        ['peer_name' => 'parent_auth', 'hostname' => '203.0.113.1', 'acl_entries' => 'ad_users', 'acl_name' => 'ad_users', 'action' => 'allow'],
+        ['peer_name' => 'parent_ip', 'hostname' => '203.0.113.1', 'acl_entries' => 'client_src', 'acl_name' => 'client_src', 'action' => 'allow'],
+        ['peer_name' => 'parent_ip', 'hostname' => '203.0.113.1', 'acl_entries' => 'office', 'acl_name' => 'office', 'action' => 'deny'],
     ],
     'routing' => [
         ['directive' => 'never_direct', 'action' => 'allow', 'acl_name' => 'office', 'negated' => 0],
@@ -50,12 +50,12 @@ $b = (new SquidConfigBuilder())->loadFromArray([
     'auth' => [
         [
             'scheme' => 'negotiate',
-            'program' => '/usr/lib64/squid/negotiate_kerberos_auth -k /etc/krb5.keytab -s HTTP/hprx-01.hci.interros.ru@HCI.INTERROS.RU',
+            'program' => '/usr/lib64/squid/negotiate_kerberos_auth -k /etc/krb5.keytab -s HTTP/proxy.example.com@EXAMPLE.COM',
             'children' => 20,
             'children_extra' => 'startup=0 idle=10',
             'keep_alive' => 'on',
-            'realm' => 'HCI.INTERROS.RU',
-            'ldap_servers' => "hdc-01.hci.interros.ru\nhdc-02.hci.interros.ru",
+            'realm' => 'EXAMPLE.COM',
+            'ldap_servers' => "dc1.example.com\ndc2.example.com",
         ],
     ],
     'ext_acl' => [
@@ -66,7 +66,7 @@ $b = (new SquidConfigBuilder())->loadFromArray([
             'negative_ttl' => 60,
             'children' => 10,
             'program' => '/usr/lib64/squid/ext_kerberos_ldap_group_acl',
-            'options' => '-a -g WWW_DIT_Allow -D HCI.INTERROS.RU -p SecretPass',
+            'options' => '-a -g WWW_DIT_Allow -D EXAMPLE.COM -p SecretPass',
         ],
     ],
     'globals' => [
@@ -101,19 +101,19 @@ expect(strpos($peers, 'never_direct allow office') !== false, 'never_direct');
 // proxy_auth never_direct must emit AFTER src never_direct (Squid AUTH_REQUIRED footgun)
 $bOrder = (new SquidConfigBuilder())->loadFromArray([
     'acls' => [
-        ['name' => 'LinuxToMBProxy', 'type' => 'src', 'storage' => 'inline', 'entries' => json_encode(['10.0.0.25/32'])],
-        ['name' => 'ad_proxy_mb_policy', 'type' => 'proxy_auth', 'storage' => 'file', 'entries' => '[]'],
-        ['name' => 'Internal_Network', 'type' => 'dst', 'storage' => 'inline', 'entries' => json_encode(['172.16.0.0/12'])],
+        ['name' => 'client_src', 'type' => 'src', 'storage' => 'inline', 'entries' => json_encode(['203.0.113.25/32'])],
+        ['name' => 'ad_users', 'type' => 'proxy_auth', 'storage' => 'file', 'entries' => '[]'],
+        ['name' => 'Internal_Network', 'type' => 'dst', 'storage' => 'inline', 'entries' => json_encode(['10.0.0.0/8'])],
     ],
     'http_access' => [],
     'peers' => [
-        ['hostname' => '172.26.17.201', 'peer_type' => 'parent', 'http_port' => 3128, 'icp_port' => 0, 'name' => 'MBhproxy', 'status' => 'active', 'options' => ''],
+        ['hostname' => '203.0.113.1', 'peer_type' => 'parent', 'http_port' => 3128, 'icp_port' => 0, 'name' => 'parent_auth', 'status' => 'active', 'options' => ''],
     ],
     'peer_access' => [],
     'routing' => [
         // DB order: auth first (bad), src second — builder must reorder
-        ['directive' => 'never_direct', 'action' => 'allow', 'acl_name' => 'ad_proxy_mb_policy', 'negated' => 0, 'sort_order' => 1],
-        ['directive' => 'never_direct', 'action' => 'allow', 'acl_name' => 'LinuxToMBProxy', 'negated' => 0, 'sort_order' => 2],
+        ['directive' => 'never_direct', 'action' => 'allow', 'acl_name' => 'ad_users', 'negated' => 0, 'sort_order' => 1],
+        ['directive' => 'never_direct', 'action' => 'allow', 'acl_name' => 'client_src', 'negated' => 0, 'sort_order' => 2],
         ['directive' => 'always_direct', 'action' => 'allow', 'acl_name' => 'Internal_Network', 'negated' => 0, 'sort_order' => 3],
     ],
     'auth' => [],
@@ -121,8 +121,8 @@ $bOrder = (new SquidConfigBuilder())->loadFromArray([
     'globals' => ['http_port' => '3128'],
 ]);
 $peersOrder = $bOrder->fragmentPeers();
-$posSrc = strpos($peersOrder, 'never_direct allow LinuxToMBProxy');
-$posAuth = strpos($peersOrder, 'never_direct allow ad_proxy_mb_policy');
+$posSrc = strpos($peersOrder, 'never_direct allow client_src');
+$posAuth = strpos($peersOrder, 'never_direct allow ad_users');
 $posAlways = strpos($peersOrder, 'always_direct allow Internal_Network');
 expect($posSrc !== false && $posAuth !== false && $posSrc < $posAuth, 'never_direct src before proxy_auth');
 expect($posAlways !== false && $posSrc < $posAlways && $posAlways < $posAuth, 'always_direct between fast and auth never_direct');
@@ -137,10 +137,10 @@ expect(strpos($out, 'ext_kerberos_ldap_group_acl') === false, 'no kerberos ldap 
 expect(strpos($out, 'SecretPass') === false, 'no SecretPass in generate()');
 expect($ad !== false && $auth !== false && $ad > $auth, 'ad proxy_auth -i after auth');
 expect(strpos($out, 'acl spm_xff_') === false, 'no peername xff acl');
-expect(strpos($out, 'peername MBhproxy') === false, 'no peername for xff');
+expect(strpos($out, 'peername parent_auth') === false, 'no peername for xff');
 $posXffDeny = strpos($out, 'request_header_access X-Forwarded-For deny all');
-$posXffAddAuth = strpos($out, 'request_header_add X-Forwarded-For "%>a" ad_proxy_mb_policy');
-$posXffAddSrc = strpos($out, 'request_header_add X-Forwarded-For "%>a" LinuxToMBProxy');
+$posXffAddAuth = strpos($out, 'request_header_add X-Forwarded-For "%>a" ad_users');
+$posXffAddSrc = strpos($out, 'request_header_add X-Forwarded-For "%>a" client_src');
 expect($posXffDeny !== false && $posXffAddAuth !== false && $posXffDeny < $posXffAddAuth, 'xff deny then header_add auth');
 expect($posXffAddSrc !== false && $posXffDeny < $posXffAddSrc, 'xff header_add from peer_access src');
 expect(strpos($out, 'request_header_add X-Forwarded-For "%>a" office') === false, 'xff ignore peer_access deny');

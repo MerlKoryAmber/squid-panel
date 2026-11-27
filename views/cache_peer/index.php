@@ -77,11 +77,11 @@ $newPeer = !empty($newPeer);
             <div class="form-row">
                 <div class="form-group">
                     <label>Name</label>
-                    <input type="text" name="name" value="<?= htmlspecialchars($editPeer['name'] ?? '') ?>" placeholder="e.g. ksmg" <?= $isAdmin ? 'required' : 'disabled' ?>>
+                    <input type="text" name="name" value="<?= htmlspecialchars($editPeer['name'] ?? '') ?>" placeholder="e.g. parent1" <?= $isAdmin ? 'required' : 'disabled' ?>>
                 </div>
                 <div class="form-group">
                     <label>Hostname / IP</label>
-                    <input type="text" name="hostname" value="<?= htmlspecialchars($editPeer['hostname'] ?? '') ?>" placeholder="e.g. 172.26.13.230" <?= $isAdmin ? 'required' : 'disabled' ?>>
+                    <input type="text" name="hostname" value="<?= htmlspecialchars($editPeer['hostname'] ?? '') ?>" placeholder="e.g. 192.0.2.10" <?= $isAdmin ? 'required' : 'disabled' ?>>
                 </div>
             </div>
             <div class="form-row">

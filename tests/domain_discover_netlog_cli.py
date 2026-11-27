@@ -40,12 +40,12 @@ noise = {
     },
     "events": [
         {
-            "params": {"url": "https://fx.interros.ru/"},
+            "params": {"url": "https://fx.app.example/"},
             "phase": 1,
             "type": 1,
         },
         {
-            "params": {"url": "https://fx.interros.ru/assets/index.js"},
+            "params": {"url": "https://fx.app.example/assets/index.js"},
             "phase": 1,
             "type": 1,
         },
@@ -83,14 +83,14 @@ os.close(fd)
 try:
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(noise, fh)
-    got = mod._hosts_from_netlog(path, keep_sld="interros.ru")
+    got = mod._hosts_from_netlog(path, keep_sld="app.example")
 finally:
     try:
         os.unlink(path)
     except OSError:
         pass
 
-expect(got == ["example.com", "interros.ru"], "hosts from events only: %s" % got)
+expect(got == ["app.example", "example.com"], "hosts from events only: %s" % got)
 expect("google.com" not in got, "drop google.com request noise")
 expect("googleapis.com" not in got, "drop googleapis.com request noise")
 expect("youtube.com" not in got, "no youtube from constants")
@@ -101,7 +101,7 @@ noise_g = {
     "events": [
         {"params": {"url": "https://www.google.com/search?q=x"}},
         {"params": {"url": "https://www.googleapis.com/x"}},
-        {"params": {"url": "https://fx.interros.ru/"}},
+        {"params": {"url": "https://fx.app.example/"}},
     ]
 }
 fd, path_g = tempfile.mkstemp(suffix=".json")
@@ -115,7 +115,7 @@ finally:
         os.unlink(path_g)
     except OSError:
         pass
-expect(got_g == ["google.com", "interros.ru"], "keep seed google.com, still drop googleapis: %s" % got_g)
+expect(got_g == ["app.example", "google.com"], "keep seed google.com, still drop googleapis: %s" % got_g)
 
 fd, bad = tempfile.mkstemp(suffix=".json")
 os.close(fd)
@@ -132,6 +132,6 @@ expect(got_bad == [], "invalid JSON -> empty (no regex fallback)")
 
 expect(mod._host_from_http_url("https://A.Example.COM/x") == "a.example.com", "host normalize")
 expect(mod._host_from_http_url("data:text/html,hi") is None, "skip data:")
-expect(mod._to_second_level("fx.interros.ru") == "interros.ru", "2nd level fx")
+expect(mod._to_second_level("fx.app.example") == "app.example", "2nd level fx")
 
 sys.exit(1 if fail else 0)

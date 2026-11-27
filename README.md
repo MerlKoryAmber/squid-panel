@@ -58,7 +58,8 @@ sudo /opt/spm/uninstall.sh
 - Привилегированные команды только через **spmd** (whitelist) или узкий sudoers (`/etc/sudoers.d/spm`).
 - Keytab для kinit/LDAP панели: только `/etc/squid/*.keytab`.
 - nginx не в группе `squidmgr` (сокет spmd).
-- Пароли, `.env`, keytab, дампы — не в git.
+- Пароли, `.env`, keytab, дампы, live conf/топология прода — не в git
+  (синтетика в тестах: `EXAMPLE.COM`, TEST-NET; см. `.cursor/rules/no-prod-secrets.mdc`).
 
 ## Каталоги
 

@@ -20,7 +20,7 @@
 | Live Squid | `/etc/squid/squid.conf` — только parse→backup→write→reconfigure (ADR 0005) |
 | Staging | `/opt/spm/storage/tmp/` |
 | ACL files | `/opt/spm/storage/acl` → `/etc/squid/acl.d` |
-| Лаба | `root@192.168.0.178`, UI `https://192.168.0.178:8443/` |
+| Лаба | SSH-алиас `lab` → `/opt/spm`, UI `:8443` (IP не в git) |
 
 Выкладка:
 - **Тест/прод:** `spm` (меню) или `spm update` / `spm-update --keep-db` / `sudo bash /opt/update.sh --keep-db`. Без `--keep-db` / `spm update-drop` — сносит `spm.db`.
@@ -45,7 +45,8 @@ docs/agent_reports/       # handoff, deferred, отчёты
 docs/CODEMAP.md           # этот файл
 CLAUDE.md                 # метод работы (выше дефолта Cursor)
 install.sh / update.sh / spm.sh   # установка / переустановка / CLI-меню
-tests/*_cli.php           # точечные CLI-тесты
+tests/*_cli.php           # точечные CLI-тесты (синтетика; без live conf/IP)
+tests/fixtures/           # только EXAMPLE/TEST-NET; live squid.conf запрещён
 ```
 
 Паттерн CLI-меню для других репо: `docs/patterns/cli-menu-linux.md` (скопировать файл целиком).  

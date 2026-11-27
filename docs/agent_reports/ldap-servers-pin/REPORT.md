@@ -17,12 +17,12 @@ Kerberos → поле **LDAP servers** → `auth_config.ldap_servers` → фла
 ## Прод (после выкладки)
 
 1. `update.sh --keep-db` или scp + schema auto.
-2. Kerberos → LDAP servers:
+2. Kerberos → LDAP servers (свои DC, не коммитить live FQDN):
    ```
-   hdc-01.hci.interros.ru
-   hdc-02.hci.interros.ru
+   dc1.example.com
+   dc2.example.com
    ```
-3. Save → проверить `grep external_acl_type /etc/squid/squid.conf` на `-S hdc-01...:hdc-02...`.
+3. Save → проверить `grep external_acl_type /etc/squid/squid.conf` на `-S dc1...:dc2...`.
 4. Смотреть cache.log: ушли ли `Can't contact LDAP server`.
 
 ## Файлы

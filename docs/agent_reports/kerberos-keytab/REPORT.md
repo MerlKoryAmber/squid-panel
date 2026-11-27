@@ -8,7 +8,7 @@
 
 Live:
 
-`auth_param negotiate program /usr/lib64/squid/negotiate_kerberos_auth -k /etc/krb5.keytab -s HTTP/hprx-01.hci.interros.ru@HCI.INTERROS.RU`
+`auth_param negotiate program /usr/lib64/squid/negotiate_kerberos_auth -k /etc/krb5.keytab -s HTTP/proxy.example.com@EXAMPLE.COM`
 
 Было: вся строка в `program`, `keytab_path`/`principal` пустые, realm UI = DOMAIN.LOCAL, `children` резало `startup=`/`idle=`.
 

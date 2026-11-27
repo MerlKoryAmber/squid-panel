@@ -62,7 +62,8 @@
   до push или отдельным docs-коммитом сразу после, не оставлять карту гнилой.
 - **Порядок выкладки UI/кода:** (1) лаба — `scp` в `/opt/spm` (не `update.sh` без команды: сносит `spm.db`); (2) человек смотрит; (3) только потом **предложить git commit**; (4) **предложить push** ещё отдельным шагом, не в одном сообщении с коммитом. Не пушить «заодно».
 - Force-push нельзя.
-- Не коммитить секреты, `.env`, keytab, дампы, бинарные артефакты.
+- Не коммитить секреты, `.env`, keytab, дампы, бинарные артефакты, live
+  conf/топологию прода (см. `.cursor/rules/no-prod-secrets.mdc`).
 
 Коммит — только если человек явно попросил (это же репо + правило владельца).
 
@@ -176,8 +177,11 @@
 - **Выкладка UI:** `scp` в `/opt/spm` → смотрит человек → предложить commit →
   отдельно предложить push. `/opt/update.sh` — только явно (клонирует GitHub,
   сносит `spm.db`, формат live conf).
-- **Секреты:** keytab только `/etc/squid/*.keytab`, sudoers точные пути,
-  пароли/`.env`/дампы не в git.
+- **Секреты / прод-данные:** keytab только `/etc/squid/*.keytab`, sudoers
+  точные пути. В git **нельзя**: пароли, `.env`, keytab, PEM, дампы `spm.db`,
+  live `squid.conf`, реальные внутренние IP/FQDN/realm/principal/имена пиров
+  и ACL с прода. Fixture/тесты — только синтетика (`EXAMPLE.COM`, TEST-NET).
+  Правило: `.cursor/rules/no-prod-secrets.mdc`.
 - **Политика на Squid:** Save ACL / HTTP Access / Cascade / Listen → полный
   `squid.conf` (auth + extra + coredump), backup `*.spm-policy-*`, parse, reconfigure.
 - **Каскад:** пиры по `name=`; большие списки сайтов — файл

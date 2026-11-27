@@ -30,7 +30,7 @@ Save Kerberos → `auth_config` only; live conf не переписываетс�
 ## Верификация (автор)
 
 - Код: контроллер, view, `NegotiateHelperStats.php`, builder уже писал `children_extra`.
-- Лаба: `scp`, тест `ALL_OK` на 192.168.0.178.
+- Лаба: `scp`, тест `ALL_OK` на lab.
 - UI в браузере агентом не прогнан (TLS self-signed).
 
 ## Хвост

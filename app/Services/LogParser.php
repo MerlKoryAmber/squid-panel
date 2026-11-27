@@ -16,7 +16,7 @@ class LogParser {
         $parts = preg_split('/\s+/', trim($line));
         if (count($parts) < 9) return null;
 
-        // peer field: hierarchy/peerhost (e.g. HIER_DIRECT/1.2.3.4 or FIRST_UP_PARENT/ksmg)
+        // peer field: hierarchy/peerhost (e.g. HIER_DIRECT/192.0.2.1 or FIRST_UP_PARENT/parent1)
         $peerRaw = $parts[8] ?? '';
         $hierarchy = '';
         $peerHost = '';

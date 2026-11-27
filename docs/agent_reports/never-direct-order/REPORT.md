@@ -14,6 +14,6 @@ Builder эмитит: never_direct (fast) → always_direct → never_direct (pr
 ## Проверка
 
 - Лаба: `php tests/prod_conf_never_direct_cli.php` PASS + squid -k parse.
-- Тест/прод: `update.sh --keep-db` → Apply → лог LinuxToMBProxy без HIER_DIRECT.
+- Тест/прод: `update.sh --keep-db` → Apply → лог client_src без HIER_DIRECT.
 
 Handoff: `docs/agent_reports/handoff/2026-09-08.md`.
