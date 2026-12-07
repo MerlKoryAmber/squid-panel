@@ -57,8 +57,10 @@ class SquidConfigBuilder {
                 $lines[] = 'acl ' . $name . ' external ' . implode(' ', $quoted);
                 continue;
             }
+            // Cascade route logins (ADR 0011): case-insensitive like AD group files.
+            $typeOut = ($type === 'proxy_auth' && (string)($acl['group_name'] ?? '') === 'cascade-route') ? 'proxy_auth -i' : $type;
             foreach ($values as $val) {
-                $lines[] = 'acl ' . $name . ' ' . $type . ' ' . $this->quoteAclToken((string)$val);
+                $lines[] = 'acl ' . $name . ' ' . $typeOut . ' ' . $this->quoteAclToken((string)$val);
             }
         }
         $lines[] = '';

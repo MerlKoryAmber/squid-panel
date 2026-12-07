@@ -1085,6 +1085,77 @@ select[multiple] { min-height: 120px; }
     align-items: start;
 }
 
+.cascade-rule-row.cascade-rule-row-3 {
+    grid-template-columns: 1.2fr 1.4fr 1fr;
+}
+
+.cascade-rule-row textarea {
+    width: 100%;
+    font-family: var(--font-mono, monospace);
+}
+
+.form-hint {
+    color: var(--ir-text-muted);
+    font-size: 0.82rem;
+    margin-top: 6px;
+}
+
+.route-chip {
+    font-family: var(--font-mono, monospace);
+    margin: 1px 2px 1px 0;
+}
+
+.route-more {
+    color: var(--ir-text-muted);
+    font-size: 0.8rem;
+    cursor: help;
+    white-space: nowrap;
+}
+
+.route-note {
+    color: var(--ir-text-muted);
+    font-size: 0.8rem;
+    margin-top: 2px;
+}
+
+tr.route-inactive td {
+    opacity: 0.55;
+}
+
+tr.route-editing td {
+    background: var(--ir-info-bg);
+}
+
+.route-actions,
+.route-nowrap .badge {
+    white-space: nowrap;
+}
+
+.route-actions form {
+    display: inline;
+}
+
+.route-default {
+    border-top: 1px solid var(--ir-border-light);
+    padding: var(--space-md);
+}
+
+.route-default-form {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm, 8px);
+    flex-wrap: wrap;
+}
+
+.route-default-form select {
+    width: auto;
+    min-width: 180px;
+}
+
+.route-default-hint {
+    font-size: 0.82rem;
+}
+
 .cascade-rule-row .form-group {
     margin-bottom: 0;
     min-width: 0;
@@ -1264,7 +1335,8 @@ span.acl-ref .badge { cursor: help; }
 }
 
 @media (max-width: 1024px) {
-    .cascade-rule-row {
+    .cascade-rule-row,
+    .cascade-rule-row.cascade-rule-row-3 {
         grid-template-columns: 1fr;
     }
 }

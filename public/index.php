@@ -96,13 +96,13 @@ $router->get('/peers/edit', 'CachePeerController@edit');
 $router->post('/peers/update', 'CachePeerController@update');
 $router->post('/peers/delete', 'CachePeerController@delete');
 $router->get('/peers/routing', 'CachePeerController@routing');
-$router->post('/peers/routing/store', 'CachePeerController@storeRouting');
-$router->post('/peers/routing/delete', 'CachePeerController@deleteRouting');
-$router->post('/peers/routing/reorder', 'CachePeerController@reorderRouting');
 
 $router->post('/peers/routes/store', 'CachePeerController@storeRoute');
 $router->post('/peers/routes/delete', 'CachePeerController@deleteRoute');
 $router->post('/peers/routes/reorder', 'CachePeerController@reorderRoutes');
+$router->post('/peers/routes/update', 'CachePeerController@updateRoute');
+$router->post('/peers/routes/toggle', 'CachePeerController@toggleRoute');
+$router->post('/peers/default', 'CachePeerController@setDefault');
 
 $router->get('/policy-map', 'PolicyMapController@index');
 
@@ -157,11 +157,6 @@ $router->post('/discover/run', 'DiscoverController@run');
 
 // Cache Peer Access Rules
 $router->get('/peers/access', 'CachePeerController@access');
-$router->get('/peers/access/edit', 'CachePeerController@editAccess');
-$router->post('/peers/access/update', 'CachePeerController@updateAccess');
-$router->post('/peers/access/store', 'CachePeerController@storeAccess');
-$router->post('/peers/access/delete', 'CachePeerController@deleteAccess');
-$router->post('/peers/access/reorder', 'CachePeerController@reorderAccess');
 
 // API endpoints (AJAX)
 $router->get('/api/squid/status', 'DashboardController@apiStatus');

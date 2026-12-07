@@ -76,6 +76,11 @@ class Database {
                 FOREIGN KEY (peer_id) REFERENCES cache_peers(id) ON DELETE CASCADE
             )"
         );
+        // Cascade UX (2026-12): per-route on/off, typed members (IP/login), note; default route.
+        self::addColumnIfMissing('cascade_routes', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+        self::addColumnIfMissing('cascade_routes', 'members', "TEXT NOT NULL DEFAULT ''");
+        self::addColumnIfMissing('cascade_routes', 'note', "TEXT NOT NULL DEFAULT ''");
+        self::addColumnIfMissing('squid_globals', 'cascade_default', "TEXT NOT NULL DEFAULT ''");
         self::$pdo->exec(
             "CREATE TABLE IF NOT EXISTS external_acl_types (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -152,6 +157,7 @@ class Database {
             'users' => true,
             'http_access_rules' => true,
             'squid_globals' => true,
+            'cascade_routes' => true,
         ];
         if (!isset($allowed[$table])) {
             return;

@@ -81,8 +81,4 @@ class PolicyUi {
         }
         return $url;
     }
-
-    public static function forgetCascadeRoutes() {
-        Database::query("DELETE FROM cascade_routes");
-    }
 }

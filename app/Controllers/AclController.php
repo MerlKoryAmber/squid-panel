@@ -69,6 +69,7 @@ class AclController {
             http_response_code(404);
             die('ACL not found');
         }
+        self::refuseCascadeManaged($acl);
         $saved = $this->saveFromPost($acl);
         $q = !empty($saved['installed']) ? '&installed=1' : '';
         SquidLiveApply::redirect('/acl/edit?id=' . (int)$saved['id'] . $q);
@@ -81,6 +82,7 @@ class AclController {
         $id = (int)($_POST['id'] ?? 0);
         $acl = Database::fetch("SELECT * FROM acls WHERE id = ?", [$id]);
         if ($acl) {
+            self::refuseCascadeManaged($acl);
             Database::query("DELETE FROM acls WHERE id = ?", [$id]);
             if (($acl['type'] ?? '') === 'external') {
                 $entries = json_decode($acl['entries'] ?? '[]', true);
@@ -104,6 +106,14 @@ class AclController {
         SquidLiveApply::redirect('/acl');
     }
 
+    /** rt<id>_src / rt<id>_usr belong to a Cascade route: edit them there. */
+    private static function refuseCascadeManaged(array $acl) {
+        if (CascadeRouteMembers::isManaged($acl)) {
+            $_SESSION['flash_error'] = 'ACL ' . $acl['name'] . ' is managed by a Cascade rule — edit it on the Cascade page.';
+            View::redirect('/peers');
+        }
+    }
+
     private function saveFromPost($existing) {
         $name = preg_replace('/[^A-Za-z0-9._-]/', '', $_POST['name'] ?? ($existing['name'] ?? ''));
         $type = $_POST['type'] ?? ($existing['type'] ?? '');
@@ -114,6 +124,9 @@ class AclController {
         $values = AclListFile::parseLines($raw);
         $description = $_POST['description'] ?? ($existing['description'] ?? '');
         $group = $_POST['group_name'] ?? ($existing['group_name'] ?? '');
+        if (trim((string)$group) === CascadeRouteMembers::GROUP) {
+            $group = '';
+        }
         $wantFile = !empty($_POST['storage_file']);
         $oldName = (string)($existing['name'] ?? '');
 

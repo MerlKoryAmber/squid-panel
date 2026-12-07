@@ -13,38 +13,24 @@ class CachePeerController {
 
         self::ensureCascadeRoutesFromLegacy();
 
-        $peerById = [];
+        $catalog = PolicyAclKind::catalogByName();
+        $ruleRows = self::ruleRows($peers, $catalog);
+        $default = CascadeRouteCompiler::defaultFromDb();
+        $peerByIdAll = [];
         foreach ($peers as $p) {
-            $peerById[(int)$p['id']] = $p;
+            $peerByIdAll[(int)$p['id']] = $p;
         }
+        $effectiveDefault = CascadeRouteCompiler::effectiveDefault($default, $peerByIdAll);
 
-        $ruleRows = [];
-        foreach (Database::fetchAll("SELECT * FROM cascade_routes ORDER BY sort_order, id") as $route) {
-            $from = json_decode($route['from_acls'] ?? '[]', true);
-            $to = json_decode($route['to_acls'] ?? '[]', true);
-            if (!is_array($from)) {
-                $from = [];
+        $editRoute = null;
+        $editRouteId = (int)($_GET['route_id'] ?? 0);
+        if ($editRouteId > 0) {
+            foreach ($ruleRows as $r) {
+                if ($r['id'] === $editRouteId) {
+                    $editRoute = $r;
+                    break;
+                }
             }
-            if (!is_array($to)) {
-                $to = [];
-            }
-            $acls = array_values(array_unique(array_merge($from, $to)));
-            $channel = ($route['channel'] ?? '') === 'direct' ? 'direct' : 'peer';
-            $peerId = (int)($route['peer_id'] ?? 0);
-            $peerLabel = 'Direct';
-            if ($channel === 'peer' && $peerId > 0 && isset($peerById[$peerId])) {
-                $p = $peerById[$peerId];
-                $peerLabel = (string)($p['name'] !== '' ? $p['name'] : $p['hostname']);
-            } elseif ($channel === 'peer') {
-                $peerLabel = '(missing peer)';
-            }
-            $ruleRows[] = [
-                'id' => (int)$route['id'],
-                'acls' => $acls,
-                'peer_label' => $peerLabel,
-                'peer_id' => $peerId,
-                'action' => $channel === 'direct' ? 'Direct only' : 'Use peer',
-            ];
         }
 
         $newPeer = isset($_GET['new_peer']);
@@ -69,7 +55,16 @@ class CachePeerController {
             }
         }
 
-        $catalog = PolicyAclKind::catalogByName();
+        $managedNames = [];
+        foreach (Database::fetchAll("SELECT name FROM acls WHERE group_name = ?", [CascadeRouteMembers::GROUP]) as $m) {
+            $managedNames[$m['name']] = true;
+        }
+        $pickLists = [];
+        foreach (PolicyAclKind::listsForCascade($catalog) as $meta) {
+            if (!isset($managedNames[(string)($meta['name'] ?? '')])) {
+                $pickLists[] = $meta;
+            }
+        }
         echo View::render('cache_peer.index', [
             'title' => 'Cascade',
             'active' => 'peers',
@@ -79,7 +74,11 @@ class CachePeerController {
             'editPeer' => $editPeer,
             'newPeer' => $newPeer,
             'catalog' => $catalog,
-            'cascadeAclLists' => PolicyAclKind::listsForCascade($catalog),
+            'cascadeAclLists' => $pickLists,
+            'editRoute' => $editRoute,
+            'cascadeDefault' => $default,
+            'cascadeDefaultEffective' => $effectiveDefault,
+            'authConfigured' => CascadeRouteMembers::authConfigured(),
             'isAdmin' => Auth::isAdmin(),
         ]);
     }
@@ -152,8 +151,14 @@ class CachePeerController {
         $id = (int)($_POST['id'] ?? 0);
         $peer = Database::fetch("SELECT hostname FROM cache_peers WHERE id = ?", [$id]);
         if ($peer) {
+            foreach (Database::fetchAll("SELECT id FROM cascade_routes WHERE peer_id = ?", [$id]) as $r) {
+                CascadeRouteMembers::drop((int)$r['id']);
+            }
             Database::query("DELETE FROM cache_peer_access_rules WHERE peer_id = ?", [$id]);
             Database::query("DELETE FROM cascade_routes WHERE peer_id = ?", [$id]);
+            if (CascadeRouteCompiler::defaultFromDb() === 'peer:' . $id) {
+                Database::query("UPDATE squid_globals SET cascade_default = 'direct'");
+            }
             Database::query("DELETE FROM cache_peers WHERE id = ?", [$id]);
             Audit::log('peer_delete', "Deleted cache_peer {$peer['hostname']}");
             CascadeRouteCompiler::applyFromDb();
@@ -166,182 +171,47 @@ class CachePeerController {
         View::redirect('/peers');
     }
 
-    public function storeAccess($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $peerId = (int)($_POST['peer_id'] ?? 0);
-        $action = in_array($_POST['action'] ?? '', ['allow', 'deny'], true) ? $_POST['action'] : 'allow';
-        $entries = self::aclEntriesFromPost();
-        if ($entries === '') {
-            http_response_code(400);
-            die('Select at least one ACL');
-        }
-        $peer = Database::fetch("SELECT hostname FROM cache_peers WHERE id = ?", [$peerId]);
-        if (!$peer) {
-            http_response_code(404);
-            die('Peer not found');
-        }
-        $maxOrder = Database::fetch(
-            "SELECT MAX(sort_order) as max FROM cache_peer_access_rules WHERE peer_id = ?",
-            [$peerId]
-        );
-        $tokens = preg_split('/\s+/', $entries);
-        $firstAcl = $tokens[0] ?? '';
-        $isNegated = (strpos($firstAcl, '!') === 0);
-        if ($isNegated) {
-            $firstAcl = substr($firstAcl, 1);
-        }
-        Database::query(
-            "INSERT INTO cache_peer_access_rules (peer_id, hostname, acl_name, acl_entries, action, negated, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))",
-            [$peerId, $peer['hostname'], $firstAcl, $entries, $action, $isNegated ? 1 : 0, ($maxOrder['max'] ?? 0) + 1]
-        );
-        PolicyUi::forgetCascadeRoutes();
-        if ($action === 'allow') {
-            self::lockPathToPeer($peerId, $entries);
-            Audit::log('peer_access_create', "Added allow {$entries} to peer {$peerId} + never_direct + deny on other peers");
-        } else {
-            Audit::log('peer_access_create', "Added {$action} {$entries} to peer {$peerId}");
-        }
-        SquidLiveApply::redirect('/peers');
-    }
-
-    public function deleteAccess($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $id = (int)($_POST['id'] ?? 0);
-        $peerId = (int)($_POST['peer_id'] ?? 0);
-        Database::query("DELETE FROM cache_peer_access_rules WHERE id = ?", [$id]);
-        PolicyUi::forgetCascadeRoutes();
-        Audit::log('peer_access_delete', "Deleted peer access rule {$id}");
-        SquidLiveApply::redirect('/peers');
-    }
-
-    public function editAccess($params = []) {
-        Auth::requireAuth();
-        $id = (int)($_GET['id'] ?? 0);
-        $rule = Database::fetch("SELECT peer_id FROM cache_peer_access_rules WHERE id = ?", [$id]);
-        View::redirect($rule ? '/peers' : '/peers');
-    }
-
-    public function updateAccess($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $id = (int)($_POST['id'] ?? 0);
-        $rule = Database::fetch("SELECT * FROM cache_peer_access_rules WHERE id = ?", [$id]);
-        if (!$rule) {
-            http_response_code(404);
-            die('Rule not found');
-        }
-        $action = in_array($_POST['action'] ?? '', ['allow', 'deny'], true) ? $_POST['action'] : $rule['action'];
-        $entries = self::aclEntriesFromPost();
-        if ($entries === '') {
-            $entries = trim($_POST['acl_entries'] ?? '');
-        }
-        if ($entries === '') {
-            http_response_code(400);
-            die('Select at least one ACL');
-        }
-        $tokens = preg_split('/\s+/', $entries);
-        $firstAcl = $tokens[0] ?? '';
-        $isNegated = (strpos($firstAcl, '!') === 0);
-        if ($isNegated) {
-            $firstAcl = substr($firstAcl, 1);
-        }
-        Database::query(
-            "UPDATE cache_peer_access_rules SET acl_name = ?, acl_entries = ?, action = ?, negated = ?, updated_at = datetime('now') WHERE id = ?",
-            [$firstAcl, $entries, $action, $isNegated ? 1 : 0, $id]
-        );
-        PolicyUi::forgetCascadeRoutes();
-        Audit::log('peer_access_update', "Updated peer access rule {$id}");
-        SquidLiveApply::redirect('/peers');
-    }
-
-    public function reorderAccess($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $data = View::jsonInput();
-        $peerId = (int)($data['peer_id'] ?? $_POST['peer_id'] ?? 0);
-        $order = $data['order'] ?? $_POST['order'] ?? [];
-        if (!is_array($order)) {
-            $order = [];
-        }
-        foreach ($order as $index => $id) {
-            Database::query(
-                "UPDATE cache_peer_access_rules SET sort_order = ? WHERE id = ? AND peer_id = ?",
-                [$index + 1, (int)$id, $peerId]
-            );
-        }
-        PolicyUi::forgetCascadeRoutes();
-        Audit::log('peer_access_reorder', "Reordered access rules for peer {$peerId}");
-        SquidLiveApply::jsonFinish();
-    }
-
     public function routing($params = []) {
         Auth::requireAuth();
         View::redirect('/peers');
     }
 
-    public function storeRouting($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $intent = $_POST['intent'] ?? '';
-        $directive = $intent === 'direct' ? 'always_direct' : 'never_direct';
-        $action = in_array($_POST['action'] ?? '', ['allow', 'deny'], true) ? $_POST['action'] : 'allow';
-        $entries = self::aclEntriesFromPost();
-        if ($entries === '') {
-            http_response_code(400);
-            die('Select at least one ACL');
-        }
-        $maxOrder = Database::fetch("SELECT MAX(sort_order) as max FROM routing_rules");
-        Database::query(
-            "INSERT INTO routing_rules (directive, action, acl_name, negated, sort_order, created_at) VALUES (?, ?, ?, 0, ?, datetime('now'))",
-            [$directive, $action, $entries, ($maxOrder['max'] ?? 0) + 1]
-        );
-        PolicyUi::forgetCascadeRoutes();
-        Audit::log('routing_create', "{$directive} {$action} {$entries}");
-        SquidLiveApply::redirect('/peers');
-    }
-
-    public function deleteRouting($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $id = (int)($_POST['id'] ?? 0);
-        Database::query("DELETE FROM routing_rules WHERE id = ?", [$id]);
-        PolicyUi::forgetCascadeRoutes();
-        Audit::log('routing_delete', "Deleted routing rule {$id}");
-        SquidLiveApply::redirect('/peers');
-    }
-
-    public function reorderRouting($params = []) {
-        Auth::requireAdmin();
-        View::verifyCsrf();
-        $data = View::jsonInput();
-        $order = $data['order'] ?? $_POST['order'] ?? [];
-        if (!is_array($order)) {
-            $order = [];
-        }
-        foreach ($order as $index => $id) {
-            Database::query("UPDATE routing_rules SET sort_order = ? WHERE id = ?", [$index + 1, (int)$id]);
-        }
-        PolicyUi::forgetCascadeRoutes();
-        Audit::log('routing_reorder', 'Reordered cascade routing rules');
-        SquidLiveApply::jsonFinish();
-    }
-
-    public function updateRouting($params = []) {
-        $this->storeRouting($params);
-    }
-
     public function storeRoute($params = []) {
         Auth::requireAdmin();
         View::verifyCsrf();
+        $this->saveRoute(0);
+    }
+
+    public function updateRoute($params = []) {
+        Auth::requireAdmin();
+        View::verifyCsrf();
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id <= 0 || !Database::fetch("SELECT id FROM cascade_routes WHERE id = ?", [$id])) {
+            http_response_code(404);
+            die('Route not found');
+        }
+        $this->saveRoute($id);
+    }
+
+    /** Create ($id=0) or update a route from the form: members + ACLs + target. */
+    private function saveRoute($id) {
+        $back = $id > 0 ? '/peers?route_id=' . $id . '#cascade-add-rule' : '/peers#cascade-add-rule';
         $catalog = PolicyAclKind::catalogByName();
         $split = self::cascadeAclsFromPost($catalog);
         $from = $split['from'];
         $to = $split['to'];
-        if ($from === [] && $to === []) {
-            http_response_code(400);
-            die('Select at least one ACL');
+        $parsed = CascadeRouteMembers::parse($_POST['members'] ?? '');
+        if ($parsed['bad'] !== []) {
+            self::fail('Not an IP, subnet or login: ' . implode(', ', array_slice($parsed['bad'], 0, 10)), $back);
+            return;
+        }
+        if ($parsed['usr'] !== [] && !CascadeRouteMembers::authConfigured()) {
+            self::fail('Logins need proxy auth configured (Auth). Use IPs or set up Auth.', $back);
+            return;
+        }
+        if ($from === [] && $to === [] && $parsed['src'] === [] && $parsed['usr'] === []) {
+            self::fail('Set who (IPs, logins, ACLs) or destination ACLs.', $back);
+            return;
         }
         $target = (string)($_POST['peer_id'] ?? '');
         $channel = 'peer';
@@ -350,25 +220,44 @@ class CachePeerController {
             $channel = 'direct';
         } else {
             $peerId = (int)$target;
-            if ($peerId <= 0) {
-                http_response_code(400);
-                die('Select a peer or Direct');
-            }
-            $peer = Database::fetch("SELECT id FROM cache_peers WHERE id = ?", [$peerId]);
-            if (!$peer) {
-                http_response_code(400);
-                die('Peer not found');
+            if ($peerId <= 0 || !Database::fetch("SELECT id FROM cache_peers WHERE id = ?", [$peerId])) {
+                self::fail('Choose a peer or Direct.', $back);
+                return;
             }
         }
-        $maxOrder = Database::fetch("SELECT MAX(sort_order) as max FROM cascade_routes");
-        Database::insert(
-            "INSERT INTO cascade_routes (from_acls, to_acls, channel, peer_id, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))",
-            [json_encode(array_values($from)), json_encode(array_values($to)), $channel, $peerId, ($maxOrder['max'] ?? 0) + 1]
-        );
+        $note = mb_substr(trim((string)($_POST['note'] ?? '')), 0, 200);
+        $members = CascadeRouteMembers::canonical($parsed);
+        $pdo = Database::get();
+        $pdo->beginTransaction();
+        try {
+            if ($id > 0) {
+                Database::query(
+                    "UPDATE cascade_routes SET from_acls = ?, to_acls = ?, channel = ?, peer_id = ?, members = ?, note = ?, updated_at = datetime('now') WHERE id = ?",
+                    [json_encode(array_values($from)), json_encode(array_values($to)), $channel, $peerId, $members, $note, $id]
+                );
+            } else {
+                $maxOrder = Database::fetch("SELECT MAX(sort_order) as max FROM cascade_routes");
+                $id = (int)Database::insert(
+                    "INSERT INTO cascade_routes (from_acls, to_acls, channel, peer_id, sort_order, enabled, members, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, datetime('now'), datetime('now'))",
+                    [json_encode(array_values($from)), json_encode(array_values($to)), $channel, $peerId, ($maxOrder['max'] ?? 0) + 1, $members, $note]
+                );
+            }
+            CascadeRouteMembers::sync($id, $members);
+            $pdo->commit();
+        } catch (Exception $e) {
+            $pdo->rollBack();
+            self::fail($e->getMessage(), $back);
+            return;
+        }
         CascadeRouteCompiler::applyFromDb();
-        $aclNote = implode(' ', array_merge($from, $to));
-        Audit::log('cascade_route_create', ($channel === 'direct' ? 'Direct' : "Peer {$peerId}") . ' · ' . $aclNote);
+        $what = implode(' ', array_merge($from, $to, $parsed['src'], $parsed['usr']));
+        Audit::log('cascade_route_save', "Route {$id}: " . ($channel === 'direct' ? 'Direct' : "peer {$peerId}") . ' · ' . mb_substr($what, 0, 300));
         SquidLiveApply::redirect('/peers');
+    }
+
+    private static function fail($msg, $back) {
+        $_SESSION['flash_error'] = $msg;
+        View::redirect($back);
     }
 
     public function deleteRoute($params = []) {
@@ -376,8 +265,47 @@ class CachePeerController {
         View::verifyCsrf();
         $id = (int)($_POST['id'] ?? 0);
         Database::query("DELETE FROM cascade_routes WHERE id = ?", [$id]);
+        CascadeRouteMembers::drop($id);
         CascadeRouteCompiler::applyFromDb();
         Audit::log('cascade_route_delete', "Deleted cascade route {$id}");
+        SquidLiveApply::redirect('/peers');
+    }
+
+    public function toggleRoute($params = []) {
+        Auth::requireAdmin();
+        View::verifyCsrf();
+        $id = (int)($_POST['id'] ?? 0);
+        $row = Database::fetch("SELECT enabled FROM cascade_routes WHERE id = ?", [$id]);
+        if (!$row) {
+            http_response_code(404);
+            die('Route not found');
+        }
+        $enabled = (int)$row['enabled'] ? 0 : 1;
+        Database::query("UPDATE cascade_routes SET enabled = ?, updated_at = datetime('now') WHERE id = ?", [$enabled, $id]);
+        CascadeRouteCompiler::applyFromDb();
+        Audit::log('cascade_route_toggle', "Route {$id} " . ($enabled ? 'enabled' : 'disabled'));
+        SquidLiveApply::redirect('/peers');
+    }
+
+    public function setDefault($params = []) {
+        Auth::requireAdmin();
+        View::verifyCsrf();
+        $raw = (string)($_POST['default'] ?? '');
+        $value = '';
+        if ($raw === 'direct') {
+            $value = 'direct';
+        } elseif (ctype_digit($raw) && Database::fetch("SELECT id FROM cache_peers WHERE id = ?", [(int)$raw])) {
+            $value = 'peer:' . (int)$raw;
+        } else {
+            self::fail('Choose Direct or a peer.', '/peers');
+            return;
+        }
+        if (!Database::fetch("SELECT id FROM squid_globals LIMIT 1")) {
+            Database::query("INSERT INTO squid_globals (http_port, updated_at) VALUES ('3128', datetime('now'))");
+        }
+        Database::query("UPDATE squid_globals SET cascade_default = ?, updated_at = datetime('now')", [$value]);
+        CascadeRouteCompiler::applyFromDb();
+        Audit::log('cascade_default', "Default route: {$value}");
         SquidLiveApply::redirect('/peers');
     }
 
@@ -397,11 +325,52 @@ class CachePeerController {
         SquidLiveApply::jsonFinish();
     }
 
+    /** Rows for the rules table: who / where / via / state. */
+    private static function ruleRows(array $peers, array $catalog) {
+        $peerById = [];
+        foreach ($peers as $p) {
+            $peerById[(int)$p['id']] = $p;
+        }
+        $skipped = CascadeRouteCompiler::plan(CascadeRouteCompiler::routesFromDb(), $peers)['skipped'];
+        $rows = [];
+        $n = 0;
+        foreach (Database::fetchAll("SELECT * FROM cascade_routes ORDER BY sort_order, id") as $route) {
+            $id = (int)$route['id'];
+            $from = json_decode($route['from_acls'] ?? '[]', true);
+            $to = json_decode($route['to_acls'] ?? '[]', true);
+            $channel = ($route['channel'] ?? '') === 'direct' ? 'direct' : 'peer';
+            $peerId = (int)($route['peer_id'] ?? 0);
+            $peerLabel = 'Direct';
+            if ($channel === 'peer') {
+                $p = $peerById[$peerId] ?? null;
+                $peerLabel = $p ? (string)($p['name'] !== '' ? $p['name'] : $p['hostname']) : '(missing peer)';
+            }
+            $parsed = CascadeRouteMembers::parse($route['members'] ?? '');
+            $rows[] = [
+                'id' => $id,
+                'n' => ++$n,
+                'from' => is_array($from) ? $from : [],
+                'to' => is_array($to) ? $to : [],
+                'members_src' => $parsed['src'],
+                'members_usr' => $parsed['usr'],
+                'members_text' => (string)($route['members'] ?? ''),
+                'note' => (string)($route['note'] ?? ''),
+                'channel' => $channel,
+                'peer_id' => $peerId,
+                'peer_label' => $peerLabel,
+                'enabled' => (int)($route['enabled'] ?? 1) === 1,
+                'skipped' => $skipped[$id] ?? '',
+            ];
+        }
+        return $rows;
+    }
+
     private static function ensureCascadeRoutesFromLegacy() {
         $count = Database::fetch("SELECT COUNT(*) AS c FROM cascade_routes");
         if ((int)($count['c'] ?? 0) > 0) {
             return;
         }
+        self::adoptLegacyDefault();
         $catalog = PolicyAclKind::catalogByName();
         $sort = 0;
         $seen = [];
@@ -416,6 +385,9 @@ class CachePeerController {
             $seen[$key] = true;
             $from = self::splitLegacyAclTokens($row['acl_entries'], $catalog, 'from');
             $to = self::splitLegacyAclTokens($row['acl_entries'], $catalog, 'to');
+            if ($from === [] && $to === []) {
+                continue;
+            }
             $sort++;
             Database::insert(
                 "INSERT INTO cascade_routes (from_acls, to_acls, channel, peer_id, sort_order, created_at, updated_at) VALUES (?, ?, 'peer', ?, ?, datetime('now'), datetime('now'))",
@@ -433,12 +405,50 @@ class CachePeerController {
             $seen['direct|' . $entries] = true;
             $from = self::splitLegacyAclTokens($entries, $catalog, 'from');
             $to = self::splitLegacyAclTokens($entries, $catalog, 'to');
+            if ($from === [] && $to === []) {
+                continue;
+            }
             $sort++;
             Database::insert(
                 "INSERT INTO cascade_routes (from_acls, to_acls, channel, peer_id, sort_order, created_at, updated_at) VALUES (?, ?, 'direct', NULL, ?, datetime('now'), datetime('now'))",
                 [json_encode($from), json_encode($to), $sort]
             );
         }
+    }
+
+    /**
+     * Imported conf ends every peer with "deny all" (or one peer "allow all") →
+     * keep that as the explicit default route, so the first compile does not drop it.
+     */
+    private static function adoptLegacyDefault() {
+        if (CascadeRouteCompiler::defaultFromDb() !== '') {
+            return;
+        }
+        $peers = Database::fetchAll("SELECT id FROM cache_peers WHERE COALESCE(status, 'active') = 'active' ORDER BY id");
+        if ($peers === []) {
+            return;
+        }
+        $allowAll = [];
+        foreach ($peers as $p) {
+            $last = Database::fetch(
+                "SELECT action, acl_entries, acl_name FROM cache_peer_access_rules WHERE peer_id = ? ORDER BY sort_order DESC, id DESC LIMIT 1",
+                [(int)$p['id']]
+            );
+            $entries = trim((string)(($last['acl_entries'] ?? '') !== '' ? $last['acl_entries'] : ($last['acl_name'] ?? '')));
+            if (!$last || $entries !== 'all') {
+                return;
+            }
+            if ($last['action'] === 'allow') {
+                $allowAll[] = (int)$p['id'];
+            }
+        }
+        // Only "all peers deny all" maps 1:1; a peer "allow all" without never_direct is not our peer default.
+        $value = $allowAll === [] ? 'direct' : '';
+        if ($value === '' || !Database::fetch("SELECT id FROM squid_globals LIMIT 1")) {
+            return;
+        }
+        Database::query("UPDATE squid_globals SET cascade_default = ?", [$value]);
+        Audit::log('cascade_default', "Default route adopted from imported squid.conf: {$value}");
     }
 
     private static function splitLegacyAclTokens($entries, array $catalog, $wantKind) {
@@ -481,41 +491,6 @@ class CachePeerController {
             'from' => array_values(array_unique($from)),
             'to' => array_values(array_unique($to)),
         ];
-    }
-
-    private static function namedListsFromPost($field, array $catalog, $wantKind) {
-        $raw = $_POST[$field] ?? [];
-        if (!is_array($raw)) {
-            $raw = [];
-        }
-        $names = [];
-        foreach ($raw as $name) {
-            $name = trim((string)$name);
-            if ($name === '' || !isset($catalog[$name])) {
-                continue;
-            }
-            $kind = PolicyAclKind::kind($catalog[$name]['name'], $catalog[$name]['type'], $catalog[$name]['storage'] ?? 'inline');
-            if ($kind === $wantKind) {
-                $names[] = $name;
-            }
-        }
-        return array_values(array_unique($names));
-    }
-
-    private static function aclEntriesFromPost() {
-        $raw = $_POST['acls'] ?? [];
-        if (!is_array($raw)) {
-            $raw = [];
-        }
-        $names = [];
-        foreach ($raw as $name) {
-            $name = trim((string)$name);
-            if ($name === '' || !preg_match('/^!?[A-Za-z0-9._-]+$/', $name)) {
-                continue;
-            }
-            $names[] = $name;
-        }
-        return implode(' ', array_unique($names));
     }
 
     private static function peerFromPost($existing = []) {
@@ -623,47 +598,5 @@ class CachePeerController {
             $parts[] = $token;
         }
         return implode(' ', array_values(array_unique($parts)));
-    }
-
-    private static function lockPathToPeer($peerId, $entries) {
-        $exists = Database::fetch(
-            "SELECT id FROM routing_rules WHERE directive = 'never_direct' AND action = 'allow' AND acl_name = ?",
-            [$entries]
-        );
-        if (!$exists) {
-            $maxOrder = Database::fetch("SELECT MAX(sort_order) as max FROM routing_rules");
-            Database::query(
-                "INSERT INTO routing_rules (directive, action, acl_name, negated, sort_order, created_at) VALUES ('never_direct', 'allow', ?, 0, ?, datetime('now'))",
-                [$entries, ($maxOrder['max'] ?? 0) + 1]
-            );
-        }
-
-        $others = Database::fetchAll(
-            "SELECT id, hostname FROM cache_peers WHERE id != ?",
-            [$peerId]
-        );
-        $tokens = preg_split('/\s+/', $entries);
-        $firstAcl = $tokens[0] ?? $entries;
-        $isNegated = (strpos($firstAcl, '!') === 0) ? 1 : 0;
-        if ($isNegated) {
-            $firstAcl = substr($firstAcl, 1);
-        }
-        foreach ($others as $other) {
-            $dup = Database::fetch(
-                "SELECT id FROM cache_peer_access_rules WHERE peer_id = ? AND action = 'deny' AND acl_entries = ?",
-                [$other['id'], $entries]
-            );
-            if ($dup) {
-                continue;
-            }
-            Database::query(
-                "UPDATE cache_peer_access_rules SET sort_order = sort_order + 1 WHERE peer_id = ?",
-                [$other['id']]
-            );
-            Database::query(
-                "INSERT INTO cache_peer_access_rules (peer_id, hostname, acl_name, acl_entries, action, negated, sort_order, created_at) VALUES (?, ?, ?, ?, 'deny', ?, 1, datetime('now'))",
-                [$other['id'], $other['hostname'], $firstAcl, $entries, $isNegated]
-            );
-        }
     }
 }

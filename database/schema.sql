@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS cascade_routes (
     channel TEXT NOT NULL CHECK(channel IN ('peer', 'direct')),
     peer_id INTEGER,
     sort_order INTEGER DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    members TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
     created_at TEXT,
     updated_at TEXT,
     FOREIGN KEY (peer_id) REFERENCES cache_peers(id) ON DELETE CASCADE
@@ -126,6 +129,7 @@ CREATE TABLE IF NOT EXISTS squid_globals (
     request_header_access TEXT DEFAULT '',
     disable_cache INTEGER NOT NULL DEFAULT 0,
     cache_dir_saved TEXT DEFAULT '',
+    cascade_default TEXT NOT NULL DEFAULT '',
     updated_at TEXT
 );
 

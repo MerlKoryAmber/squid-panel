@@ -56,7 +56,7 @@ class AdGroupMemberSync {
     public static function importedAdAcls() {
         $rows = Database::fetchAll(
             "SELECT id, name, group_name, type, storage FROM acls
-             WHERE group_name IS NOT NULL AND TRIM(group_name) != ''
+             WHERE group_name IS NOT NULL AND TRIM(group_name) != '' AND group_name != 'cascade-route'
                AND (type = 'proxy_auth' OR type = 'external')
              ORDER BY name"
         );

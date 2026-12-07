@@ -1,6 +1,6 @@
 # CODEMAP — карта репозитория SPM
 
-Обновлено: 2026-09-29, 17:50 МСК.  
+Обновлено: 2026-12-07, 12:26 МСК.  
 Назначение: ориентир для агента **до** широкого grep. Не замена коду и ADR.
 
 **Правило:** перед каждым `git push` — сверить и при необходимости обновить этот файл (новые маршруты, сервисы, spmd-команды, ADR).
@@ -70,7 +70,11 @@ Save (ACL / HTTP Access / Cascade / Listen / cache toggle / …)
 
 - `extra_conf` — unmanaged (`cache*`, ssl_bump, …) + при флаге managed cache-off (ADR 0008).
 - Большие списки сайтов — файл `acl.d`, не тысячи строк в SQLite/conf.
-- Каскад: пиры по `name=`. Edit правила маршрута — пока Delete+Add (deferred).
+- Каскад: пиры по `name=`. Источник правды — `cascade_routes` → `CascadeRouteCompiler::applyFromDb()` → `cache_peer_access_rules` + `routing_rules` (ADR 0011).
+  - Маршрут: `from_acls` (И) **или** `members` (IP/CIDR/логины → авто-ACL `rt<id>_src` / `rt<id>_usr`, `acls.group_name='cascade-route'`, сервис `CascadeRouteMembers`) + `to_acls`; `enabled`, `note`. Edit/вкл-выкл есть.
+  - `squid_globals.cascade_default`: `''` legacy / `direct` (`deny all` на пирах) / `peer:<id>`.
+  - Маршрут на disabled/missing пир не компилируется. Direct ниже пира → `always_direct deny` строк выше (кроме `proxy_auth`).
+  - Legacy `/peers/access/*`, `/peers/routing/*` (POST) удалены.
 - **never_direct emit:** builder ставит правила **без** `proxy_auth` выше `proxy_auth` (и `always_direct` между ними). Иначе Squid `ACCESS_AUTH_REQUIRED` и src-ACL ниже не работают → `HIER_DIRECT`.
 - **XFF per peer:** `cache_peers.forward_client_ip` → `request_header_access X-Forwarded-For deny all` + `request_header_add X-Forwarded-For "%>a" <ACLs>` из **allow** `cache_peer_access` этого пира (`src` / `proxy_auth`). Не `peername` (на проде не матчится в `request_header_*`).
 
@@ -86,7 +90,7 @@ Save (ACL / HTTP Access / Cascade / Listen / cache toggle / …)
 | ACLs | `/acl` | AclController (список: operator read-only UI; create/edit/delete — admin) |
 | AD groups | `/acl/ad-groups` | AdGroupController |
 | HTTP Access | `/http_access` | HttpAccessController (operator: без Add/Edit/Delete/reorder) |
-| Cascade | `/peers` | CachePeerController |
+| Cascade | `/peers` | CachePeerController (routes: store/update/toggle/delete/reorder, `/peers/default`) |
 | Policy map | `/policy-map` | PolicyMapController (read-only ACL/access/cascade) |
 | Auth | `/auth/*` | AuthConfigController |
 | Users / Logs / Stats / Audit | … | User / Log / Stats / Audit |
